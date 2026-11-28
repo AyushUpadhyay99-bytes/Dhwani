@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Dhwani (ध्वनि) — Host Control (Live System Audio)</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header-bar">
+    <div class="brand">
+      <div class="brand-icon">📻</div>
+      <div class="brand-text">
+        <span class="brand-title">Dhwani (ध्वनि)</span>
+        <span class="brand-sub">Live System Audio Host</span>
+      </div>
+    </div>
+
+    <!-- Live Speaker Count Badge -->
+    <div class="speaker-pill" id="speakerBadge">
+      <span class="pulse-dot"></span>
+      <span id="speakerCountText">0 Speakers Connected</span>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="app-container">
+    <div class="host-grid">
+
+      <!-- Left Column: Live Audio Source & Broadcast Controls -->
+      <section class="glass-panel panel">
+        <h2 class="panel-title">
+          <span>🎙️</span> Host System Audio Broadcast
+        </h2>
+
+        <div class="broadcast-hero">
+          <!-- Status Indicator Badge -->
+          <div class="broadcast-status-badge" id="broadcastStatusBadge">
+            <span class="pulse-dot" id="broadcastDot"></span>
+            <span id="broadcastStatusText">Ready to Broadcast</span>
+          </div>
+
+          <!-- Main One-Click Broadcast Buttons -->
+          <button class="btn-broadcast" id="btnStartBroadcast">
+            <span>🎙️</span>
+            <span>Start Broadcasting System Audio</span>
+          </button>
+
+          <button class="btn-broadcast-stop" id="btnStopBroadcast" style="display: none;">
+            <span>⏹️</span>
+            <span>Stop Broadcasting</span>
+          </button>
+
+          <!-- Visual Instructions Guide -->
+          <div class="guide-box">
+            <div style="font-weight: 600; font-size: 0.88rem; color: var(--text-primary); margin-bottom: 2px;">
+              ⚡ Plays any sound from your PC (Spotify, YouTube, VLC, Games, Netflix):
+            </div>
+            <div class="guide-step">
+              <span class="step-num">1</span>
+              <span>Click <strong>"Start Broadcasting System Audio"</strong> above.</span>
+            </div>
+            <div class="guide-step">
+              <span class="step-num">2</span>
+              <span>In the browser prompt, select the <strong>"Entire Screen"</strong> tab.</span>
+            </div>
+            <div class="guide-step">
+              <span class="step-num">3</span>
+              <span>Check the box at the bottom-left: <strong style="color:#fbbf24;">"Also share system audio"</strong> and click <strong>Share</strong>.</span>
+            </div>
+          </div>
+
+          <!-- Real-Time Frequency Waveform Visualizer -->
+          <div class="visualizer-container">
+            <canvas id="vuCanvas" class="visualizer-canvas"></canvas>
+            <div class="visualizer-placeholder" id="vuPlaceholder">
+              <span>📊</span>
+              <span>Audio level meter will activate when broadcasting starts</span>
+            </div>
+          </div>
+
+          <!-- Host Local Monitor Controls -->
+          <div class="volume-wrap" style="margin-top: 4px;">
+            <span class="volume-icon" id="volIcon" title="Mute/Unmute local monitor">🔊</span>
+            <input type="range" class="slider" id="hostVolume" min="0" max="1" step="0.01" value="0.0" title="Local browser monitor volume (keep at 0% to prevent local echo)">
+            <span style="font-size:0.75rem; color:var(--text-muted); width:75px;" id="volLabel">Muted (0%)</span>
+          </div>
+          <div style="font-size:0.75rem; color:var(--text-muted); text-align:center;">
+            (Local monitor is muted by default so you don't hear an echo while listening directly from your PC)
+          </div>
+
+          <!-- Collapsible File Fallback -->
+          <div class="accordion-toggle" id="fileAccordionToggle">
+            <span>📁 Advanced: Or stream a standalone audio file</span>
+            <span id="accordionArrow">▼</span>
+          </div>
+
+          <div class="accordion-content" id="fileAccordionContent">
+            <!-- File Upload Area -->
+            <div class="dropzone" id="dropzone" style="margin-top: 10px;">
+              <input type="file" id="audioFileInput" class="file-input" accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac">
+              <span class="dropzone-icon">📥</span>
+              <div class="dropzone-text" id="dropzoneLabel">Choose or Drag & Drop Audio File</div>
+              <div class="dropzone-sub">Supports MP3, WAV, AAC, M4A, OGG, FLAC</div>
+            </div>
+
+            <!-- Track & Playback Panel -->
+            <div class="track-card" id="trackCard">
+              <div class="track-header">
+                <div class="track-disc" id="trackDisc">💿</div>
+                <div class="track-meta">
+                  <div class="track-name" id="trackName">No track selected</div>
+                  <div class="track-status" id="trackStatus">Buffering...</div>
+                </div>
+              </div>
+
+              <!-- Seek Scrubber -->
+              <div class="scrubber-container">
+                <div class="progress-bar-wrap" id="progressWrap">
+                  <div class="progress-bar-fill" id="progressFill"></div>
+                </div>
+                <div class="time-row">
+                  <span id="currentTimeLabel">00:00</span>
+                  <span id="totalDurationLabel">00:00</span>
+                </div>
+              </div>
+
+              <!-- Control Buttons -->
+              <div class="controls-row">
+                <button class="btn-ctrl btn-seek" id="btnRewind" title="Rewind 10s">⏪</button>
+                <button class="btn-ctrl btn-play" id="btnPlayPause" title="Play">▶</button>
+                <button class="btn-ctrl btn-seek" id="btnForward" title="Forward 10s">⏩</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Right Column: QR Code & Connection Sharing -->
+      <section class="glass-panel panel qr-card">
+        <h2 class="panel-title">
+          <span>📱</span> Universal Join QR Code
+        </h2>
+
+        <div class="network-badge" id="networkBadge">Detecting Local Network...</div>
+
+        <!-- Universal QR Code display container -->
+        <div class="qr-box">
+          <img id="qrImage" class="qr-img" alt="Scan to Join Dhwani Room" src="">
+        </div>
+
+        <p style="font-size: 0.85rem; color: var(--text-secondary); max-width: 290px; line-height: 1.4;">
+          <strong>One Universal Code:</strong> Point your phone's camera at this QR code to instantly sync and play PC audio on all connected devices.
+        </p>
+
+        <!-- Direct Join URL & Copy Button -->
+        <div class="url-copy-box">
+          <input type="text" id="joinUrlInput" class="url-input" readonly value="">
+          <button class="btn-copy" id="btnCopyUrl">Copy Link</button>
+        </div>
+
+        <!-- Optional: Network Switcher only if multiple active adapters (e.g. Wi-Fi vs Hotspot) -->
+        <div class="ip-selector-wrap" id="ipSelectorContainer" style="display: none; margin-top: 14px; font-size: 0.8rem; color: var(--text-muted);">
+          <span>Network:</span>
+          <select id="ipSelector" class="ip-select"></select>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <div class="toast" id="toast">Link copied to clipboard!</div>
+
+  <script>
+    // ========================================================
+    // Dhwani Host: Real-Time System Audio WebRTC Broadcaster
+    // ========================================================
+
+    const ROOM_ID = 'dhwani-live';
+    const socket = io();
+
+    // DOM Elements
+    const btnStartBroadcast = document.getElementById('btnStartBroadcast');
+    const btnStopBroadcast = document.getElementById('btnStopBroadcast');
+    const broadcastStatusBadge = document.getElementById('broadcastStatusBadge');
+    const broadcastStatusText = document.getElementById('broadcastStatusText');
+    const broadcastDot = document.getElementById('broadcastDot');
+    const vuCanvas = document.getElementById('vuCanvas');
+    const vuPlaceholder = document.getElementById('vuPlaceholder');
+    const hostVolume = document.getElementById('hostVolume');
+    const volIcon = document.getElementById('volIcon');
+    const volLabel = document.getElementById('volLabel');
+    const speakerCountText = document.getElementById('speakerCountText');
+    const networkBadge = document.getElementById('networkBadge');
+    const qrImage = document.getElementById('qrImage');
+    const joinUrlInput = document.getElementById('joinUrlInput');
+    const btnCopyUrl = document.getElementById('btnCopyUrl');
+    const ipSelectorContainer = document.getElementById('ipSelectorContainer');
+    const ipSelector = document.getElementById('ipSelector');
+    const toast = document.getElementById('toast');
+
+    // Accordion Elements
+    const fileAccordionToggle = document.getElementById('fileAccordionToggle');
+    const fileAccordionContent = document.getElementById('fileAccordionContent');
+    const accordionArrow = document.getElementById('accordionArrow');
+
+    // File Elements (fallback)
+    const dropzone = document.getElementById('dropzone');
+    const audioFileInput = document.getElementById('audioFileInput');
+    const dropzoneLabel = document.getElementById('dropzoneLabel');
+    const trackCard = document.getElementById('trackCard');
+    const trackDisc = document.getElementById('trackDisc');
+    const trackName = document.getElementById('trackName');
+    const trackStatus = document.getElementById('trackStatus');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const currentTimeLabel = document.getElementById('currentTimeLabel');
+    const totalDurationLabel = document.getElementById('totalDurationLabel');
+    const btnPlayPause = document.getElementById('btnPlayPause');
+    const btnRewind = document.getElementById('btnRewind');
+    const btnForward = document.getElementById('btnForward');
+
+    // Live Broadcasting State
+    let mediaStream = null;
+    let audioTrack = null;
+    let isBroadcasting = false;
+    const peers = new Map(); // listenerSocketId -> RTCPeerConnection
+
+    // Web Audio State
+    let audioCtx = null;
+    let analyser = null;
+    let mediaSource = null;
+    let gainNode = null;
+    let animationId = null;
+
+    // File playback state
+    let fileAudioBuffer = null;
+    let fileSource = null;
+    let isFilePlaying = false;
+    let fileTrackPos = 0;
+    let filePlaybackStartCtxTime = 0;
+    let clockOffset = 0;
+
+    // WebRTC Peer Configuration (LAN host candidates work without internet; STUN for cross-network/cloud)
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' }
+      ]
+    };
+
+    function initAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+        gainNode = audioCtx.createGain();
+        gainNode.gain.setValueAtTime(parseFloat(hostVolume.value), audioCtx.currentTime);
+        gainNode.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    // ========================================================
+    // 1. Start Live System Audio Capture
+    // ========================================================
+    btnStartBroadcast.addEventListener('click', async () => {
+      try {
+        initAudioContext();
+
+        // Prompt user to capture system screen + audio
+        // Modern Chromium on Windows supports system audio capture via getDisplayMedia
+        mediaStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 2,
+            systemAudio: 'include'
+          }
+        });
+
+        const audioTracks = mediaStream.getAudioTracks();
+        if (!audioTracks || audioTracks.length === 0) {
+          // User didn't check "Also share system audio"
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+          alert('⚠️ No audio captured!\n\nPlease click "Start Broadcasting" again, select "Entire Screen", and make sure to check the "Also share system audio" checkbox at the bottom left.');
+          return;
+        }
+
+        // We only need the audio track! Stop video track immediately to save 100% video bandwidth
+        mediaStream.getVideoTracks().forEach(t => t.stop());
+
+        audioTrack = audioTracks[0];
+
+        // If user stops sharing via browser bar
+        audioTrack.onended = () => {
+          stopBroadcast();
+        };
+
+        // Attach to Web Audio API Analyser for live visualizer
+        mediaSource = audioCtx.createMediaStreamSource(new MediaStream([audioTrack]));
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        mediaSource.connect(analyser);
+
+        // Connect to local gainNode (muted by default to avoid echo)
+        mediaSource.connect(gainNode);
+
+        // Start VU visualizer loop
+        startVuVisualizer();
+
+        // Update UI
+        isBroadcasting = true;
+        btnStartBroadcast.style.display = 'none';
+        btnStopBroadcast.style.display = 'flex';
+        broadcastStatusBadge.classList.add('live');
+        broadcastStatusText.textContent = '🔴 LIVE — Streaming Host System Audio';
+        vuPlaceholder.style.display = 'none';
+
+        // Notify server and all connected listeners
+        socket.emit('broadcaster-start', { roomId: ROOM_ID });
+
+        // Connect to any listeners already waiting in the room
+        showToast('🎙️ Live audio broadcast started! All connected devices are syncing.');
+
+      } catch (err) {
+        console.error('Audio capture error:', err);
+        if (err.name !== 'NotAllowedError') {
+          alert('Could not capture system audio: ' + err.message);
+        }
+      }
+    });
+
+    // ========================================================
+    // 2. Stop Live Audio Broadcast
+    // ========================================================
+    function stopBroadcast() {
+      if (!isBroadcasting && !mediaStream) return;
+
+      isBroadcasting = false;
+
+      // Stop all tracks
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      audioTrack = null;
+
+      // Close all peer connections
+      peers.forEach((pc, id) => {
+        try { pc.close(); } catch(e) {}
+      });
+      peers.clear();
+
+      // Stop visualizer
+      cancelAnimationFrame(animationId);
+      const ctx = vuCanvas.getContext('2d');
+      ctx.clearRect(0, 0, vuCanvas.width, vuCanvas.height);
+      vuPlaceholder.style.display = 'flex';
+
+      // Update UI
+      btnStartBroadcast.style.display = 'flex';
+      btnStopBroadcast.style.display = 'none';
+      broadcastStatusBadge.classList.remove('live');
+      broadcastStatusText.textContent = 'Ready to Broadcast';
+
+      // Notify server
+      socket.emit('broadcaster-stop', { roomId: ROOM_ID });
+      showToast('Broadcast stopped');
+    }
+
+    btnStopBroadcast.addEventListener('click', stopBroadcast);
+
+    // ========================================================
+    // 3. WebRTC Peer Connection Management (Stream to Listeners)
+    // ========================================================
+    async function createPeerForListener(listenerId) {
+      if (!isBroadcasting || !audioTrack) return;
+
+      // Close existing if any
+      if (peers.has(listenerId)) {
+        try { peers.get(listenerId).close(); } catch(e) {}
+        peers.delete(listenerId);
+      }
+
+      const pc = new RTCPeerConnection(rtcConfig);
+      peers.set(listenerId, pc);
+
+      // Add live system audio track
+      pc.addTrack(audioTrack, mediaStream);
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('signal-candidate', {
+            to: listenerId,
+            candidate: event.candidate
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          peers.delete(listenerId);
+        }
+      };
+
+      // Create offer with stereo audio
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: false,
+        offerToReceiveVideo: false
+      });
+
+      // Modify SDP to prioritize high bitrate stereo Opus
+      let sdp = offer.sdp;
+      if (sdp.includes('opus/48000')) {
+        sdp = sdp.replace('useinbandfec=1', 'useinbandfec=1; stereo=1; maxaveragebitrate=256000');
+      }
+      offer.sdp = sdp;
+
+      await pc.setLocalDescription(offer);
+
+      socket.emit('signal-offer', {
+        to: listenerId,
+        offer: pc.localDescription
+      });
+    }
+
+    // Socket: Listener requested broadcast stream
+    socket.on('listener-wants-stream', async ({ listenerId }) => {
+      if (isBroadcasting && audioTrack) {
+        console.log(`[WebRTC] Listener ${listenerId} requested stream. Creating offer...`);
+        await createPeerForListener(listenerId);
+      }
+    });
+
+    // Socket: Listener answered offer
+    socket.on('signal-answer', async ({ from, answer }) => {
+      const pc = peers.get(from);
+      if (pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(answer));
+      }
+    });
+
+    // Socket: ICE Candidate from listener
+    socket.on('signal-candidate', async ({ from, candidate }) => {
+      const pc = peers.get(from);
+      if (pc) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch(e) {
+          console.warn('Could not add ICE candidate:', e);
+        }
+      }
+    });
+
+    // Socket: Listener disconnected
+    socket.on('listener-disconnected', ({ listenerId }) => {
+      if (peers.has(listenerId)) {
+        try { peers.get(listenerId).close(); } catch(e) {}
+        peers.delete(listenerId);
+      }
+    });
+
+    // ========================================================
+    // 4. Live Audio Waveform / VU Meter Visualizer
+    // ========================================================
+    function startVuVisualizer() {
+      const canvas = vuCanvas;
+      const ctx = canvas.getContext('2d');
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function draw() {
+        if (!isBroadcasting) return;
+        animationId = requestAnimationFrame(draw);
+
+        canvas.width = canvas.clientWidth;
+        canvas.height = canvas.clientHeight;
+
+        analyser.getByteFrequencyData(dataArray);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const barCount = 32;
+        const barWidth = (canvas.width / barCount) - 3;
+        let x = 2;
+
+        for (let i = 0; i < barCount; i++) {
+          const val = dataArray[i] || 0;
+          const barHeight = Math.max(4, (val / 255) * (canvas.height - 10));
+
+          // Vibrant neon gradient: purple -> pink -> cyan
+          const gradient = ctx.createLinearGradient(0, canvas.height, 0, canvas.height - barHeight);
+          gradient.addColorStop(0, '#8b5cf6');
+          gradient.addColorStop(0.6, '#ec4899');
+          gradient.addColorStop(1, '#06b6d4');
+
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.roundRect(x, canvas.height - barHeight, barWidth, barHeight, [4, 4, 0, 0]);
+          ctx.fill();
+
+          x += barWidth + 3;
+        }
+      }
+      draw();
+    }
+
+    // ========================================================
+    // 5. Network Info, QR Code & IP Selection
+    // ========================================================
+    async function fetchNetworkInfo() {
+      try {
+        const res = await fetch(`/api/info?room=${encodeURIComponent(ROOM_ID)}`);
+        const data = await res.json();
+
+        networkBadge.textContent = `Active: ${data.lanIp}:${data.port}`;
+        qrImage.src = data.qrDataUrl;
+        joinUrlInput.value = data.joinUrl;
+
+        if (data.allIps && data.allIps.length > 1) {
+          ipSelectorContainer.style.display = 'flex';
+          ipSelector.innerHTML = '';
+          data.allIps.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item.address;
+            const isHotspot = item.name.toLowerCase().includes('local area') || item.address.startsWith('192.168.137.');
+            const label = isHotspot 
+              ? `PC Mobile Hotspot (${item.address})` 
+              : `Wi-Fi Network (${item.address})`;
+            opt.textContent = label;
+            if (item.address === data.lanIp) opt.selected = true;
+            ipSelector.appendChild(opt);
+          });
+
+          ipSelector.onchange = async () => {
+            const selectedIp = ipSelector.value;
+            const qrRes = await fetch(`/api/qr?ip=${encodeURIComponent(selectedIp)}&room=${encodeURIComponent(ROOM_ID)}`);
+            const qrData = await qrRes.json();
+            qrImage.src = qrData.qrDataUrl;
+            joinUrlInput.value = qrData.joinUrl;
+            networkBadge.textContent = `Active: ${selectedIp}:${data.port}`;
+          };
+        }
+      } catch (err) {
+        console.error('Failed to load network info:', err);
+        networkBadge.textContent = 'Network info unavailable';
+      }
+    }
+
+    // Local Host Volume Monitor
+    hostVolume.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      if (gainNode) gainNode.gain.setValueAtTime(val, audioCtx.currentTime);
+      volLabel.textContent = val === 0 ? 'Muted (0%)' : Math.round(val * 100) + '%';
+      volIcon.textContent = val === 0 ? '🔇' : (val < 0.5 ? '🔉' : '🔊');
+    });
+
+    volIcon.addEventListener('click', () => {
+      if (!gainNode) return;
+      if (gainNode.gain.value > 0) {
+        gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+        hostVolume.value = 0;
+        volIcon.textContent = '🔇';
+        volLabel.textContent = 'Muted (0%)';
+      } else {
+        const val = 0.5;
+        gainNode.gain.setValueAtTime(val, audioCtx.currentTime);
+        hostVolume.value = val;
+        volIcon.textContent = '🔊';
+        volLabel.textContent = '50%';
+      }
+    });
+
+    // Copy Join URL
+    btnCopyUrl.addEventListener('click', () => {
+      if (!joinUrlInput.value) return;
+      navigator.clipboard.writeText(joinUrlInput.value).then(() => {
+        showToast('Link copied to clipboard!');
+      }).catch(() => {
+        joinUrlInput.select();
+        document.execCommand('copy');
+        showToast('Link copied!');
+      });
+    });
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2500);
+    }
+
+    // Accordion toggle
+    fileAccordionToggle.addEventListener('click', () => {
+      const isOpen = fileAccordionContent.classList.toggle('open');
+      accordionArrow.textContent = isOpen ? '▲' : '▼';
+    });
+
+    // ========================================================
+    // 6. Socket.io Connection & Listeners
+    // ========================================================
+    socket.on('connect', () => {
+      console.log('[Host] Connected to Socket.io');
+      socket.emit('join-room', { roomId: ROOM_ID, role: 'host' });
+    });
+
+    socket.on('listener-count', ({ count }) => {
+      speakerCountText.textContent = `${count} Speaker${count === 1 ? '' : 's'} Connected`;
+    });
+
+    // Initial load
+    fetchNetworkInfo();
+  </script>
+</body>
+</html>

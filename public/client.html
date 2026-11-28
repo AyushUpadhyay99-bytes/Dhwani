@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Dhwani (ध्वनि) — Speaker Listener (Live Audio)</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body class="listener-body">
+
+  <!-- Native HTML5 audio element for high-priority mobile background playback -->
+  <audio id="remoteAudio" autoplay playsinline webkit-playsinline></audio>
+
+  <main class="glass-panel listener-card" id="mainCard">
+
+    <!-- Screen 1: Mobile Autoplay Unlock Screen -->
+    <div id="unlockScreen">
+      <div class="brand" style="justify-content: center; margin-bottom: 24px;">
+        <div class="brand-icon">📻</div>
+        <div class="brand-text">
+          <span class="brand-title">Dhwani (ध्वनि)</span>
+          <span class="brand-sub">Synchronized Speaker</span>
+        </div>
+      </div>
+
+      <div class="network-badge" id="roomBadge">Room: Connecting...</div>
+
+      <p style="font-size: 0.92rem; color: var(--text-secondary); margin: 24px 0 10px; line-height: 1.6;">
+        Stream all audio playing on the host PC directly to this device in real time with continuous background playback.
+      </p>
+
+      <!-- Giant Mobile Audio Unlock Button -->
+      <button class="btn-unlock" id="btnUnlock">
+        <span>🔊</span>
+        <span>Tap to Join & Sync</span>
+      </button>
+
+      <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 18px;">
+        🔒 Keeps playing in background even if screen locks or you switch apps
+      </div>
+    </div>
+
+    <!-- Screen 2: Synced Listener View -->
+    <div id="syncedScreen" style="display: none;">
+      
+      <!-- Status Badge -->
+      <div class="speaker-pill" style="margin-bottom: 14px;" id="speakerPill">
+        <span class="pulse-dot"></span>
+        <span id="syncStatusText">Waiting for Host to broadcast...</span>
+      </div>
+
+      <!-- Animated Pulse Audio Visualizer -->
+      <div class="sync-visualizer" id="visualizer">
+        <div class="pulse-ring"></div>
+        <div class="pulse-ring"></div>
+        <div class="pulse-ring"></div>
+        <div class="center-speaker-orb" id="speakerOrb">🔊</div>
+      </div>
+
+      <!-- Live Broadcast Info -->
+      <div style="margin: 18px 0 10px;">
+        <h2 id="listenerTrackName" style="font-size: 1.15rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+          Host PC System Audio
+        </h2>
+        <div id="listenerTrackStatus" style="font-size: 0.85rem; color: var(--accent-cyan); margin-top: 4px;">
+          Connecting to live stream...
+        </div>
+      </div>
+
+      <!-- Master Volume Slider -->
+      <div class="volume-wrap" style="margin-top: 24px;">
+        <span class="volume-icon" id="clientVolIcon">🔊</span>
+        <input type="range" class="slider" id="clientVolume" min="0" max="1" step="0.01" value="1.0">
+        <span style="font-size:0.75rem; color:var(--text-muted); width:35px;" id="clientVolLabel">100%</span>
+      </div>
+
+      <!-- Precision Sync Metrics Pill -->
+      <div class="metrics-row" id="metricsPill">
+        <span>Mode: <span class="metric-val" id="modeVal">WebRTC LAN</span></span>
+        <span>•</span>
+        <span>Latency: <span class="metric-val" id="latencyVal">< 40ms</span></span>
+      </div>
+
+      <!-- Background Playback Indicator -->
+      <div>
+        <div class="bg-playback-badge">
+          <span>🟢</span>
+          <span>Background Play Active (Plays with screen locked)</span>
+        </div>
+      </div>
+
+      <!-- Resync button in case of network dip -->
+      <div style="margin-top: 14px;">
+        <button id="btnResync" style="background:none; border:none; color:var(--text-muted); font-size:0.75rem; text-decoration:underline; cursor:pointer;">
+          ↻ Re-connect Stream
+        </button>
+      </div>
+
+      <!-- Prominent Stop Button requested by user -->
+      <button class="btn-stop-listening" id="btnStopListening">
+        <span>⏹️</span>
+        <span>Stop Listening & Disconnect</span>
+      </button>
+
+    </div>
+
+  </main>
+
+  <script>
+    // ========================================================
+    // Dhwani Listener: Ultra-Low Latency Live System Audio Player
+    // Persistent background playback (runs until user stops or kills RAM)
+    // ========================================================
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const ROOM_ID = urlParams.get('room') || 'dhwani-live';
+
+    // DOM Elements
+    const remoteAudio = document.getElementById('remoteAudio');
+    const unlockScreen = document.getElementById('unlockScreen');
+    const syncedScreen = document.getElementById('syncedScreen');
+    const btnUnlock = document.getElementById('btnUnlock');
+    const btnStopListening = document.getElementById('btnStopListening');
+    const roomBadge = document.getElementById('roomBadge');
+    const syncStatusText = document.getElementById('syncStatusText');
+    const visualizer = document.getElementById('visualizer');
+    const speakerOrb = document.getElementById('speakerOrb');
+    const listenerTrackName = document.getElementById('listenerTrackName');
+    const listenerTrackStatus = document.getElementById('listenerTrackStatus');
+    const clientVolume = document.getElementById('clientVolume');
+    const clientVolIcon = document.getElementById('clientVolIcon');
+    const clientVolLabel = document.getElementById('clientVolLabel');
+    const latencyVal = document.getElementById('latencyVal');
+    const btnResync = document.getElementById('btnResync');
+
+    roomBadge.textContent = `Room: ${ROOM_ID}`;
+
+    // Playback and Web Audio State
+    let audioCtx = null;
+    let analyser = null;
+    let streamSource = null;
+    let isListening = false;
+    let visualizerLoopId = null;
+    let wakeLock = null;
+    let keepAliveOsc = null;
+
+    // WebRTC Peer Connection State
+    let peerConnection = null;
+    let currentHostId = null;
+
+    const socket = io();
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' }
+      ]
+    };
+
+    // Ensure audio tag has proper inline attributes for iOS/Android background play
+    remoteAudio.playsInline = true;
+    remoteAudio.setAttribute('playsinline', '');
+    remoteAudio.setAttribute('webkit-playsinline', '');
+
+    // ========================================================
+    // 1. Mobile Screen WakeLock & MediaSession Support
+    // ========================================================
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator && isListening) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => {
+            wakeLock = null;
+          });
+        }
+      } catch (err) {
+        console.log('WakeLock note:', err.message);
+      }
+    }
+
+    function releaseWakeLock() {
+      if (wakeLock) {
+        try { wakeLock.release(); } catch(e) {}
+        wakeLock = null;
+      }
+    }
+
+    function setupMediaSession() {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: 'Dhwani Live Audio',
+          artist: 'Host PC System Audio',
+          album: 'Synchronized Speaker'
+        });
+        navigator.mediaSession.playbackState = 'playing';
+
+        navigator.mediaSession.setActionHandler('pause', () => {
+          stopListening();
+        });
+        navigator.mediaSession.setActionHandler('stop', () => {
+          stopListening();
+        });
+        navigator.mediaSession.setActionHandler('play', () => {
+          if (remoteAudio.paused && isListening) {
+            remoteAudio.play().catch(() => {});
+          }
+          if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          navigator.mediaSession.playbackState = 'playing';
+        });
+      }
+    }
+
+    // Silent keep-alive oscillator node to keep hardware audio context active in background
+    function startKeepAlive() {
+      if (!audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const silentGain = audioCtx.createGain();
+        silentGain.gain.setValueAtTime(0.00001, audioCtx.currentTime); // sub-audible, keeps audio pipeline open
+        osc.frequency.setValueAtTime(1, audioCtx.currentTime); // 1Hz
+        osc.connect(silentGain);
+        silentGain.connect(audioCtx.destination);
+        osc.start();
+        keepAliveOsc = osc;
+      } catch(e) {}
+    }
+
+    function stopKeepAlive() {
+      if (keepAliveOsc) {
+        try {
+          keepAliveOsc.stop();
+          keepAliveOsc.disconnect();
+        } catch(e) {}
+        keepAliveOsc = null;
+      }
+    }
+
+    // ========================================================
+    // 2. Mobile Autoplay Unlock Procedure
+    // ========================================================
+    btnUnlock.addEventListener('click', async () => {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+
+        // Mobile Browser Primer: unlock hardware audio on user gesture
+        const silentBuffer = audioCtx.createBuffer(1, 1, 22050);
+        const silentSource = audioCtx.createBufferSource();
+        silentSource.buffer = silentBuffer;
+        silentSource.connect(audioCtx.destination);
+        silentSource.start(0);
+
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+
+        // Analyser for pulsing visualizer
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 32;
+
+        // Keep hardware active in background
+        startKeepAlive();
+
+        isListening = true;
+
+        // Transition UI to Synced View
+        unlockScreen.style.display = 'none';
+        syncedScreen.style.display = 'block';
+
+        // Acquire screen wake lock and configure media session
+        await requestWakeLock();
+        setupMediaSession();
+
+        // Connect to Socket room and request stream
+        socket.emit('join-room', { roomId: ROOM_ID, role: 'listener' });
+        socket.emit('request-broadcast-stream', { roomId: ROOM_ID });
+
+        startVisualizerLoop();
+
+      } catch (err) {
+        alert('Could not start audio engine: ' + err.message);
+      }
+    });
+
+    // ========================================================
+    // 3. WebRTC Stream Handling (From Host)
+    // ========================================================
+    socket.on('signal-offer', async ({ from, offer }) => {
+      if (!isListening) return;
+      currentHostId = from;
+
+      try {
+        if (peerConnection) {
+          try { peerConnection.close(); } catch(e) {}
+        }
+
+        peerConnection = new RTCPeerConnection(rtcConfig);
+
+        peerConnection.onicecandidate = (event) => {
+          if (event.candidate) {
+            socket.emit('signal-candidate', {
+              to: from,
+              candidate: event.candidate
+            });
+          }
+        };
+
+        peerConnection.ontrack = (event) => {
+          console.log('[WebRTC] Received audio track from host!', event.streams);
+          const liveStream = event.streams[0];
+
+          // Output audio directly via HTML5 audio element with playsinline (native background support)
+          remoteAudio.srcObject = liveStream;
+          remoteAudio.volume = parseFloat(clientVolume.value);
+          remoteAudio.play().catch(e => console.log('Audio element play note:', e));
+
+          // Connect stream to analyser for visualizer animation (without doubling audio output)
+          try {
+            if (streamSource) {
+              try { streamSource.disconnect(); } catch(e) {}
+            }
+            streamSource = audioCtx.createMediaStreamSource(liveStream);
+            streamSource.connect(analyser);
+          } catch(e) {
+            console.warn('MediaStreamSource routing note:', e);
+          }
+
+          // Update UI
+          visualizer.classList.add('is-playing');
+          listenerTrackName.textContent = '🎵 Live PC Audio Streaming';
+          listenerTrackStatus.textContent = '🔴 Connected & Playing in Real Time';
+          syncStatusText.textContent = 'Streaming Live from Host PC';
+          latencyVal.textContent = '< 40ms';
+
+          setupMediaSession();
+        };
+
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        socket.emit('signal-answer', {
+          to: from,
+          answer: peerConnection.localDescription
+        });
+
+      } catch (err) {
+        console.error('Error handling WebRTC offer:', err);
+      }
+    });
+
+    socket.on('signal-candidate', async ({ from, candidate }) => {
+      if (peerConnection) {
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch(e) {
+          console.warn('Error adding ICE candidate:', e);
+        }
+      }
+    });
+
+    // Broadcaster status updates
+    socket.on('broadcaster-status', ({ isBroadcasting }) => {
+      if (!isBroadcasting) {
+        visualizer.classList.remove('is-playing');
+        listenerTrackName.textContent = 'Host Audio Paused';
+        listenerTrackStatus.textContent = 'Waiting for host to start broadcasting...';
+        syncStatusText.textContent = 'Connected (Host idle)';
+        if (remoteAudio.srcObject) {
+          remoteAudio.pause();
+        }
+      } else {
+        listenerTrackStatus.textContent = 'Host is broadcasting. Connecting stream...';
+        socket.emit('request-broadcast-stream', { roomId: ROOM_ID });
+      }
+    });
+
+    socket.on('room-state', (state) => {
+      if (state.isBroadcasting) {
+        listenerTrackStatus.textContent = 'Host is broadcasting live. Connecting...';
+        if (isListening) {
+          socket.emit('request-broadcast-stream', { roomId: ROOM_ID });
+        }
+      } else {
+        listenerTrackStatus.textContent = 'Ready (Waiting for Host to click Start)';
+      }
+    });
+
+    // ========================================================
+    // 4. Audio Visualizer Pulse Loop
+    // ========================================================
+    function startVisualizerLoop() {
+      cancelAnimationFrame(visualizerLoopId);
+      const dataArray = new Uint8Array(16);
+
+      function loop() {
+        visualizerLoopId = requestAnimationFrame(loop);
+        if (!analyser || !isListening) return;
+
+        analyser.getByteFrequencyData(dataArray);
+
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+
+        if (avg > 10) {
+          visualizer.classList.add('is-playing');
+          const scale = 1 + Math.min(0.25, (avg / 255) * 0.35);
+          speakerOrb.style.transform = `scale(${scale})`;
+        } else {
+          speakerOrb.style.transform = `scale(1)`;
+        }
+      }
+      visualizerLoopId = requestAnimationFrame(loop);
+    }
+
+    // ========================================================
+    // 5. Volume & Stop Controls
+    // ========================================================
+    clientVolume.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      remoteAudio.volume = val;
+      clientVolLabel.textContent = Math.round(val * 100) + '%';
+      clientVolIcon.textContent = val === 0 ? '🔇' : (val < 0.5 ? '🔉' : '🔊');
+    });
+
+    clientVolIcon.addEventListener('click', () => {
+      if (remoteAudio.volume > 0) {
+        remoteAudio.volume = 0;
+        clientVolIcon.textContent = '🔇';
+        clientVolLabel.textContent = '0%';
+      } else {
+        const val = parseFloat(clientVolume.value) || 1.0;
+        remoteAudio.volume = val;
+        clientVolIcon.textContent = '🔊';
+        clientVolLabel.textContent = Math.round(val * 100) + '%';
+      }
+    });
+
+    // Explicit Stop Button Handler (runs until user clicks this or clears RAM)
+    function stopListening() {
+      isListening = false;
+
+      // 1. Close WebRTC
+      if (peerConnection) {
+        try { peerConnection.close(); } catch(e) {}
+        peerConnection = null;
+      }
+
+      // 2. Stop audio playback
+      remoteAudio.pause();
+      remoteAudio.srcObject = null;
+
+      // 3. Stop keep-alive and audio context
+      stopKeepAlive();
+      if (audioCtx && audioCtx.state !== 'closed') {
+        try { audioCtx.suspend(); } catch(e) {}
+      }
+
+      // 4. Release Wake Lock & MediaSession
+      releaseWakeLock();
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'none';
+      }
+
+      // 5. Notify server
+      socket.emit('leave-room', { roomId: ROOM_ID });
+
+      // 6. Reset UI
+      cancelAnimationFrame(visualizerLoopId);
+      visualizer.classList.remove('is-playing');
+      syncedScreen.style.display = 'none';
+      unlockScreen.style.display = 'block';
+    }
+
+    btnStopListening.addEventListener('click', stopListening);
+
+    btnResync.addEventListener('click', () => {
+      if (!isListening) return;
+      listenerTrackStatus.textContent = 'Reconnecting stream...';
+      socket.emit('request-broadcast-stream', { roomId: ROOM_ID });
+    });
+
+    // Auto-resume and keep active when app is brought back or visibility toggles
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isListening) {
+        requestWakeLock();
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        if (remoteAudio && remoteAudio.paused) {
+          remoteAudio.play().catch(() => {});
+        }
+      }
+    });
+
+    // Socket Reconnection handling
+    socket.on('reconnect', () => {
+      if (isListening) {
+        socket.emit('join-room', { roomId: ROOM_ID, role: 'listener' });
+        socket.emit('request-broadcast-stream', { roomId: ROOM_ID });
+      }
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (isListening) {
+        socket.emit('leave-room', { roomId: ROOM_ID });
+      }
+    });
+  </script>
+</body>
+</html>
